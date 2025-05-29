@@ -1,71 +1,100 @@
 Welcome to the **bitvoker** wiki!
 
-Below are some creative usage scenarios:
+## Rule Configuration
 
-1. **Daily Automated Rsync Backup Notification (Cron Job):**
-    ```bash
-    0 2 * * * rsync -avh /path/to/source /path/to/backup && echo "Backup complete at $(date)" | openssl s_client -connect <server-ip>:8084
+Rules are the heart of **bitvoker**, allowing you to define precisely how incoming messages are processed, when AI should be involved, and where notifications should be sent. Rules are defined in YAML format.
+
+**Important:** All keys shown in the rule reference below are **required** for every rule definition. Ensure your rule configurations are complete by including every field, even if its value is `null`, an empty list (`[]`), or an empty string (`""`) where appropriate (e.g., for regex fields to match any text, or an empty list for `sources` to match all sources).
+
+### Rule Reference Structure
+
+Here's the standard structure for a single rule. You can define multiple rules in a list.
+
+```yaml
+- name: example-rule-1             # Unique rule identifier (e.g., "critical-db-alerts")
+  enabled: true                    # Enable or disable this rule (true/false - overrides all conditions below)
+  preprompt: "briefly summarize logs" # Instructions prompt sent to the AI model along with the original received text
+  match:                           # Rule matching conditions; all conditions must be met to trigger (combined using an AND operator)
+    sources:                       # Source identifier; triggers if sender matches any of the listed IPs or hostnames.
+                                   # Leave empty (e.g., sources: []) or null (e.g., sources: null) to match all senders.
+      - "192.168.20.112"           # Sample source using IP address
+      - "pve.home"                 # Sample source using hostname
+    og_text_regex: "10\\.0\\.0\\.\\d+" # Regex to apply to the original received text.
+                                   # Leave empty (og_text_regex: "") or null to match all text. (Note: \d+ matches one or more digits)
+    ai_text_regex: "WARNING"       # Regex to apply to the AI-processed text.
+                                   # Leave empty (ai_text_regex: "") or null to match all text.
+  notify:                          # Conditions and destinations for sending notifications
+    destinations:                  # Notification destinations.
+                                   # Leave empty (destinations: []) or null to send to all configured and enabled destinations.
+      - "Telegram"                 # Sample destination (must be enabled in global destinations settings)
+      - "Slack"                    # Sample destination
+    send_og_text:                  # Conditions for sending original received text
+      enabled: false               # Enable/disable including original text in the notification (true/false)
+      og_text_regex: ""            # Only send OG text if this regex matches OG text. Empty/null to always allow (if enabled).
+      ai_text_regex: ""            # Only send OG text if this regex matches AI text. Empty/null to always allow (if enabled).
+    send_ai_text:                  # Conditions for sending AI-processed text
+      enabled: true                # Enable/disable including AI text in the notification (true/false)
+      og_text_regex: "\\d+ alerts"  # Only send AI text if this regex matches OG text. Empty/null to always allow (if enabled).
+      ai_text_regex: ""            # Only send AI text if this regex matches AI text. Empty/null to always allow (if enabled).
+```
+
+### Key Concepts
+
+* **Matching (`match` block):**
+    * All conditions within the `match` block (`sources`, `og_text_regex`, `ai_text_regex`) must be true for the rule to be triggered (they are combined with an AND operator).
+    * For `sources`, if any of the listed IPs or hostnames match the sender, this condition is met (items in the list are ORed). If `sources` is empty (`[]`) or `null`, it matches any source.
+    * `og_text_regex` and `ai_text_regex` use regular expressions to match patterns in the text. If a regex field is an empty string (`""`) or `null`, it matches any text for that condition.
+        * *Regex Tip:* In the example `10.0.0.d+`, it should typically be `10\\.0\\.0\\.\\d+` to correctly match an IP address segment (escaping dots and using `\d+` for one or more digits). Similarly, `d+ alerts` should be `\\d+ alerts`.
+* **Notifications (`notify` block):**
+    * `destinations`: If this list is empty (`[]`) or `null`, the notification is sent to *all* destinations that are configured and enabled in bitvoker's main settings. If specific destinations are listed (e.g., `["Telegram"]`), the notification only goes to those, provided they are also globally enabled.
+    * `send_og_text` & `send_ai_text`: These blocks control whether the original message and/or the AI-processed message are included in the notification.
+        * The `enabled` flag is the master switch for sending that piece of text.
+        * The nested `og_text_regex` and `ai_text_regex` within these blocks provide further *conditional* sending. For example, you might only want to send the AI text if the original text contained "URGENT". If these nested regex fields are empty/`null`, they don't impose additional restrictions beyond the main `enabled` flag.
+
+### Example: Summarize Critical Errors
+
+Here's a straightforward rule to summarize any incoming message containing "CRITICAL" from any source, and send only the AI summary to all enabled notification platforms:
+
+```yaml
+- name: summarize-critical-alerts
+  enabled: true
+  preprompt: "Provide a concise one-sentence summary of this critical alert."
+  match:
+    sources: null                  # Matches any source
+    og_text_regex: "CRITICAL"      # Must contain "CRITICAL" in the original text
+    ai_text_regex: null            # AI text can be anything for the rule to match
+  notify:
+    destinations: null             # Send to all configured and enabled destinations
+    send_og_text:
+      enabled: false               # Do not send the original text
+      og_text_regex: null
+      ai_text_regex: null
+    send_ai_text:
+      enabled: true                # Send the AI-processed text
+      og_text_regex: null          # No extra condition based on original text for sending AI text
+      ai_text_regex: null          # No extra condition based on AI text for sending AI text
+```
+
+### Special Considerations
+
+1.  **Running bitvoker and Senders on the Same Host (Docker):**
+    If you are running bitvoker in a Docker container on the same server that generates the messages you intend to send to bitvoker (e.g., local log files or scripts), it's often recommended to run your bitvoker container using Docker's **`host` network mode** (`--network host`).
+    * **Why?** This simplifies networking, as the container will share the host's network stack.
+    * **Rule Configuration:** When using `host` network mode and sending messages from the host machine to bitvoker, you can then use `localhost` or `127.0.0.1` in the `sources` list of your rule to correctly identify messages originating from the host itself.
+    For example:
+    ```yaml
+    match:
+      sources:
+        - "localhost"
+        - "127.0.0.1"
+    # ... rest of the rule
     ```
 
-2. **Aggregated System Health Check:**
-    Combine multiple system metrics into one comprehensive update:
-    ```bash
-    */5 * * * * (echo "System Health at $(date):" && \
-    echo "CPU: $(top -bn1 | grep 'Cpu(s)' | awk '{print $2 + $4 \"%\"}')" && \
-    echo "Memory Usage:" && free -h && \
-    echo "Disk Usage:" && df -h) | openssl s_client -connect <server-ip>:8084
-    ```
+2.  **Generating Rules with AI Assistance:**
+    If you're not entirely comfortable with YAML syntax or writing regular expressions, you can get help from an AI assistant!
+    * **How?** Provide the complete **Rule Reference Structure** (the commented YAML example shown above) to a capable AI model (like Google's Gemini, OpenAI's ChatGPT, etc.).
+    * Then, clearly describe what you want your rule to achieve. For instance:
+        > "Using the provided bitvoker rule reference, create a rule named 'high-cpu-warning'. It should trigger if the original text from 'server-01' or 'server-02' contains 'CPU utilization over 90%'. The preprompt for the AI should be 'Explain the potential impact of sustained high CPU'. The notification should only send the AI-processed text to the 'Telegram' destination. The original text should not be sent."
+    * The AI should then be able to generate the required YAML configuration for you to review and use.
 
-3. **Log Monitoring Alert (Event-Driven):**
-    Monitor a log file for errors and trigger notifications when issues occur:
-    ```bash
-    tail -F /var/log/application.log | grep --line-buffered "error" | while read -r line; do
-      echo "Alert: $line (detected at $(date))" | openssl s_client -connect <server-ip>:8084
-    done
-    ```
-
-4. **Docker Event Notification:**
-    Pipe Docker events directly to **bitvoker**:
-    ```bash
-    docker events --filter 'event=start' --filter 'event=stop' | while read event; do
-      echo "Docker Event: $event" | openssl s_client -connect <server-ip>:8084
-    done
-    ```
-
-5. **Custom Aggregated Alert Script:**
-    Create a custom script that aggregates several checks and sends a notification only if issues are detected. Save the following as `healthcheck.sh` and schedule it via cron:
-    ```bash
-    #!/bin/bash
-    LAST_IP_FILE="/tmp/last_ip.txt"
-    CURRENT_IP=$(curl -s https://api.ipify.org)
-    LAST_IP=$(cat "$LAST_IP_FILE" 2>/dev/null)
-
-    if [ "$CURRENT_IP" != "$LAST_IP" ]; then
-        echo "External IP updated to: $CURRENT_IP at $(date)" | openssl s_client -connect <server-ip>:8084
-        echo "$CURRENT_IP" > "$LAST_IP_FILE"
-    fi
-    ```
-    And add to cron:
-    ```bash
-    */15 * * * * /path/to/healthcheck.sh
-    ```
-
-6. **Website Content Monitoring:**
- Monitor a webpage for specific content (e.g., a deal or release) and trigger an alert through **bitvoker**. For example, use this minimal Bash script:
-    ```bash
-    #!/bin/bash
-    # /usr/local/bin/bitvoker-cron.sh
-    # This script fetches Microcenter's Specials page, prepends an AI pre-prompt,
-    # and sends it to Bitvoker.
-    URL="https://www.microcenter.com/site/specials.aspx"
-    SERVER_IP="your.server.ip"      # Replace with your Bitvoker server IP
-    PORT="8083"                     # Use 8084 for TLS
-    
-    PREPROMPT="Summarize and extract any notable computer component deals from the text below:"
-    PAGE_CONTENT=$(curl -s "$URL")
-    MESSAGE="${PREPROMPT}\n\n${PAGE_CONTENT}"
-    echo -e "$MESSAGE" | nc $SERVER_IP $PORT
-    ```
-Then make it executable `chmod +x /usr/local/bin/bitvoker-cron.sh` and add your cronjob `*/10 * * * * /usr/local/bin/bitvoker-cron.sh`
-
-These examples illustrate just a portion of the creative ways you can integrate **bitvoker** into your environment. By chaining and piping various system commands, you can engineer powerful, automated notifications tailored to your specific homelab or production needs.
+It is recommended to test your rules multiple times before relying on them to make sure they behave as expected!

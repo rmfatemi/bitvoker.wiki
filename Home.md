@@ -1,10 +1,13 @@
 Welcome to the **bitvoker** wiki!
 
+[TODO complete introduction]
+
 ## Rule Configuration
 
-Rules are the heart of **bitvoker**, allowing you to define precisely how incoming messages are processed, when AI should be involved, and where notifications should be sent. Rules are defined in YAML format.
+Rules allow you to define precisely how incoming messages are processed, when AI should be involved, and where notifications should be sent. Rules are defined in YAML format.
 
-**Important:** All keys shown in the rule reference below are **required** for every rule definition. Ensure your rule configurations are complete by including every field, even if its value is `null`, an empty list (`[]`), or an empty string (`""`) where appropriate (e.g., for regex fields to match any text, or an empty list for `sources` to match all sources).
+> [!Important]
+> All keys shown in the rule reference below are **required** for every rule definition. Make sure your rule configurations are complete by including every field, and leave the key empty if no customization is required (e.g., for regex fields to match any text, or an empty list for `sources` to match all sources).
 
 ### Rule Reference Structure
 
@@ -78,17 +81,17 @@ Here's a straightforward rule to summarize any incoming message containing "CRIT
 ### Special Considerations
 
 1.  **Running bitvoker and Senders on the Same Host (Docker):**
-    If you are running bitvoker in a Docker container on the same server that generates the messages you intend to send to bitvoker (e.g., local log files or scripts), it's often recommended to run your bitvoker container using Docker's **`host` network mode** (`--network host`).
-    * **Why?** This simplifies networking, as the container will share the host's network stack.
-    * **Rule Configuration:** When using `host` network mode and sending messages from the host machine to bitvoker, you can then use `localhost` or `127.0.0.1` in the `sources` list of your rule to correctly identify messages originating from the host itself.
+If you are running bitvoker in a Docker container on the same server that generates the messages you intend to send to bitvoker (e.g., local log files or scripts), it's often recommended to run your bitvoker container using Docker's **`host` network mode** (`--network host`).
+    * **Why?** Docker bridge networking will cause complications when trying to understand if the sender is the same as bitvoker's Docker host.
+    * **Rule Configuration:** When using `host` network mode and sending messages from the host machine to bitvoker, you can then use `localhost` in the `sources` list of your rule to correctly identify messages originating from the host itself.
     For example:
     ```yaml
     match:
       sources:
         - "localhost"
-        - "127.0.0.1"
     # ... rest of the rule
     ```
+    If you still want to use bitvoker in bridge mode for networking, use `172.17.0.1` to match the incoming messages from the same host.
 
 2.  **Generating Rules with AI Assistance:**
     If you're not entirely comfortable with YAML syntax or writing regular expressions, you can get help from an AI assistant!

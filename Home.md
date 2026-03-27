@@ -1,6 +1,45 @@
 Welcome to the **bitvoker** wiki!
 
-[TODO complete introduction]
+bitvoker is a notification system that receives raw messages over TCP, processes them through configurable rules and optional AI, and delivers notifications to 100+ destinations. This wiki covers configuration details beyond the basics in the README.
+
+## Authentication
+
+### Web UI Login
+
+Set the `BITVOKER_USERNAME` and `BITVOKER_PASSWORD` environment variables to require login for the web interface. When these are not set, the UI is accessible without authentication.
+
+```yaml
+environment:
+  - BITVOKER_USERNAME=admin
+  - BITVOKER_PASSWORD=your_secure_password
+```
+
+Tokens are signed with HMAC-SHA256 and expire after 24 hours.
+
+### TCP Message Authentication
+
+To require authentication for incoming TCP messages, configure a `message_token` in the settings page. When a token is set, messages must be prefixed with the token:
+
+```
+TOKEN:your_secret:your actual message here
+```
+
+Messages without a valid token prefix will be rejected. If no `message_token` is configured, all messages are accepted.
+
+## AI Configuration
+
+bitvoker supports two AI providers for message processing:
+
+### Meta LLAMA4 (default)
+
+No configuration required. bitvoker connects to [meta.ai](https://www.meta.ai/) for free cloud-based processing. Subject to rate limits and regional availability.
+
+### Ollama (self-hosted)
+
+For local AI processing, configure the Ollama provider in settings:
+- **Provider**: `ollama`
+- **Model**: any model available in your Ollama instance (e.g., `gemma3:1b`)
+- **URL**: your Ollama server URL (e.g., `http://localhost:11434`)
 
 ## Rule Configuration
 
